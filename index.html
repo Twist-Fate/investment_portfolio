@@ -20,116 +20,29 @@
   <div id="root"></div>
   <script type="text/babel">
     const { useState, useCallback, useEffect } = React;
-    // ---- Password gate -------------------------------------------------
-    const DASHBOARD_PASSWORD = "YOUR_PASSWORD_HERE";
-
-    function PasswordGate({ onUnlock }) {
-      const [input, setInput] = React.useState("");
-      const [error, setError] = React.useState(false);
-      const [shake, setShake] = React.useState(false);
-
-      const tryUnlock = () => {
-        if (input === DASHBOARD_PASSWORD) {
-          sessionStorage.setItem("pf-unlocked", "1");
-          onUnlock();
-        } else {
-          setError(true);
-          setShake(true);
-          setTimeout(() => setShake(false), 500);
-          setTimeout(() => setError(false), 2000);
-          setInput("");
-        }
-      };
-
-      return (
-        <div style={{ minHeight: "100vh", background: "#080c14", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            borderRadius: 20,
-            padding: "48px 40px",
-            width: 360,
-            textAlign: "center",
-            animation: shake ? "shake 0.4s ease" : "none"
-          }}>
-            <style>{`
-              @keyframes shake {
-                0%,100% { transform: translateX(0); }
-                20% { transform: translateX(-10px); }
-                40% { transform: translateX(10px); }
-                60% { transform: translateX(-8px); }
-                80% { transform: translateX(8px); }
-              }
-            `}</style>
-            <div style={{ width: 48, height: 48, borderRadius: 12, background: "linear-gradient(135deg, #00d4ff, #00ff88)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, fontWeight: 800, color: "#080c14", margin: "0 auto 20px" }}>$</div>
-            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 6 }}>Portfolio Dashboard</div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.35)", marginBottom: 28, fontFamily: "monospace" }}>Enter password to continue</div>
-            <input
-              type="password"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && tryUnlock()}
-              placeholder="Password"
-              autoFocus
-              style={{
-                width: "100%",
-                background: error ? "rgba(255,77,109,0.08)" : "rgba(255,255,255,0.06)",
-                border: "1px solid " + (error ? "rgba(255,77,109,0.5)" : "rgba(255,255,255,0.12)"),
-                borderRadius: 10,
-                padding: "12px 16px",
-                color: "#e8eaf0",
-                fontSize: 15,
-                outline: "none",
-                marginBottom: 12,
-                fontFamily: "monospace",
-                transition: "border 0.2s, background 0.2s",
-                letterSpacing: "0.15em"
-              }}
-            />
-            {error && <div style={{ fontSize: 11, color: "#ff4d6d", marginBottom: 10, fontFamily: "monospace" }}>Incorrect password</div>}
-            <button
-              onClick={tryUnlock}
-              style={{
-                width: "100%",
-                background: "linear-gradient(135deg, rgba(0,212,255,0.2), rgba(0,255,136,0.15))",
-                border: "1px solid rgba(0,212,255,0.3)",
-                borderRadius: 10,
-                padding: "12px",
-                color: "#00d4ff",
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: "pointer"
-              }}
-            >
-              Unlock
-            </button>
-          </div>
-        </div>
-      );
-    }
-    // --------------------------------------------------------------------
-
 
     // --- Supabase config -- replace these two values --------------------------
     const SUPABASE_URL = "https://xnerhfmotwlacvyqnzsd.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhuZXJoZm1vdHdsYWN2eXFuenNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4MzUxOTUsImV4cCI6MjA4ODQxMTE5NX0.NDWUq_FqdLsq0Q-DVO9we_s8IC9dkKgbstuNjECPpj4";
     // --------------------------------------------------------------------------
 
-    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-    // Simple key-value helpers - table: portfolio_kv (key text PK, value text)
-    async function sbGet(key) {
-      try {
-        const { data, error } = await sb.from("portfolio_kv").select("value").eq("key", key).single();
-        if (error || !data) return null;
-        return { value: data.value };
-      } catch(e) { return null; }
-    }
-
-    async function sbSet(key, value) {
-      try {
-        await sb.from("portfolio_kv").upsert({ key, value }, { onConflict: "key" });
-      } catch(e) {}
+    function makeSbHelpers(token) {
+      const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: { headers: { "x-app-token": token } }
+      });
+      async function sbGet(key) {
+        try {
+          const { data, error } = await sb.from("portfolio_kv").select("value").eq("key", key).single();
+          if (error || !data) return null;
+          return { value: data.value };
+        } catch(e) { return null; }
+      }
+      async function sbSet(key, value) {
+        try {
+          await sb.from("portfolio_kv").upsert({ key, value }, { onConflict: "key" });
+        } catch(e) {}
+      }
+      return { sbGet, sbSet };
     }
 
 const GOAL = 2300000;
@@ -356,7 +269,8 @@ function PnlLogDetail({ premiumData }) {
 
 const COLORS = ["#00d4ff", "#00ff88", "#ff9500", "#a78bfa", "#ff4d6d", "#ffd700"];
 
-function App() {
+function App({ token }) {
+  const { sbGet, sbSet } = makeSbHelpers(token);
   const [data, setData] = useState(null);
   const [premiumData, setPremiumData] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -765,11 +679,19 @@ function App() {
 }
 
     function Root() {
-      const [unlocked, setUnlocked] = React.useState(
-        sessionStorage.getItem("pf-unlocked") === "1"
-      );
-      if (!unlocked) return <PasswordGate onUnlock={() => setUnlocked(true)} />;
-      return <App />;
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get("token") || "";
+      if (!token) {
+        return (
+          <div style={{ minHeight: "100vh", background: "#080c14", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ textAlign: "center", color: "rgba(255,255,255,0.3)", fontFamily: "monospace" }}>
+              <div style={{ fontSize: 32, marginBottom: 12 }}>403</div>
+              <div style={{ fontSize: 13 }}>Access denied. Use your bookmarked URL.</div>
+            </div>
+          </div>
+        );
+      }
+      return <App token={token} />;
     }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
